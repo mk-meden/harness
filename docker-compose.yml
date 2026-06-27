@@ -1,0 +1,50 @@
+# Harness — backend API + PostgreSQL (production / always-on).
+#
+#   docker compose up -d --build          # start (and after every code update)
+#   docker compose logs -f backend        # follow API logs
+#   docker compose exec backend npx tsx prisma/seed.ts   # optional demo data
+#
+# Config comes from a `.env` file in THIS directory (see .env.example).
+# Both services use `restart: unless-stopped`, so with Docker enabled on boot
+# (`sudo systemctl enable docker`) they come back automatically after a reboot.
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-harness}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-harness}
+      POSTGRES_DB: ${POSTGRES_DB:-harness}
+    volumes:
+      - harness_pgdata:/var/lib/postgresql/data
+    # Postgres is NOT published to the host — only the backend reaches it over
+    # the internal Docker network. Uncomment to inspect from the host only:
+    # ports:
+    #   - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-harness} -d ${POSTGRES_DB:-harness}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-harness}:${POSTGRES_PASSWORD:-harness}@db:5432/${POSTGRES_DB:-harness}?schema=public"
+      JWT_SECRET: "${JWT_SECRET:?set JWT_SECRET in .env}"
+      JWT_EXPIRES_IN: "${JWT_EXPIRES_IN:-30d}"
+      PORT: "4000"
+      NODE_ENV: "production"
+      CORS_ORIGIN: "${CORS_ORIGIN:-*}"
+    ports:
+      # Exposed on the host so Nginx (or your phone, for a quick test) can reach it.
+      # Behind Nginx on the same box, prefer "127.0.0.1:4000:4000".
+      - "${API_BIND:-0.0.0.0}:4000:4000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  harness_pgdata:

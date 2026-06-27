@@ -1,0 +1,21 @@
+# This repo holds the Harness backend + VPS deploy files only.
+# The Expo mobile app lives outside this repo.
+/mobile/
+
+# Dependencies
+node_modules/
+
+# Env (never commit real secrets)
+.env
+.env.local
+.env.*.local
+
+# Build output
+dist/
+build/
+
+# Logs / OS
+*.log
+npm-debug.*
+.DS_Store
+Thumbs.db

@@ -1,0 +1,222 @@
+// Harness — Prisma schema
+// Mobile App → Secure REST API → Backend → PostgreSQL
+// The phone never touches the DB directly.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────── Enums ───────────────────────────
+
+enum BlockStatus {
+  ACTIVE
+  COMPLETED
+  PARTIAL
+  FAILED
+  CANCELLED
+}
+
+// Result the user reports against the win condition at completion.
+enum CompletionResult {
+  YES
+  PARTIAL
+  NO
+}
+
+enum DistractionCategory {
+  DATING
+  YOUTUBE_IDEA
+  AI_IDEA
+  WORRY
+  SOCIAL_MEDIA
+  FOOTBALL
+  OTHER
+}
+
+enum AthleteSessionType {
+  FOOTBALL_MATCH
+  FOOTBALL_DRILLS
+  STRENGTH
+  RUN
+  MOBILITY
+}
+
+// ─────────────────────────── Models ───────────────────────────
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  timezone     String   @default("UTC")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  modes        HarnessMode[]
+  blocks       HarnessBlock[]
+  distractions ParkedDistraction[]
+  sessions     AthleteSession[]
+  metrics      AthleteMetric[]
+  dailyReviews DailyReview[]
+  weeklyReviews WeeklyReview[]
+  settings     UserSettings?
+}
+
+model HarnessMode {
+  id              String   @id @default(cuid())
+  userId          String
+  name            String
+  purpose         String
+  identityLine    String
+  activationPhrase String
+  rules           Json     @default("[]") // string[] of rules
+  color           String   @default("#6A98F0")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user   User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  blocks HarnessBlock[]
+
+  @@index([userId])
+}
+
+model HarnessBlock {
+  id               String            @id @default(cuid())
+  userId           String
+  modeId           String?
+  target           String
+  winCondition     String
+  nextAction       String?
+  durationMinutes  Int               @default(60)
+  startedAt        DateTime          @default(now())
+  endedAt          DateTime?
+  status           BlockStatus       @default(ACTIVE)
+  completionResult CompletionResult?
+  visibleOutput    String?
+  focusScore       Int?              // 1..10
+  energyScore      Int?              // 1..10
+  topDistraction   String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  user         User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mode         HarnessMode?        @relation(fields: [modeId], references: [id], onDelete: SetNull)
+  distractions ParkedDistraction[]
+
+  @@index([userId, startedAt])
+  @@index([userId, status])
+}
+
+model ParkedDistraction {
+  id           String              @id @default(cuid())
+  userId       String
+  blockId      String?
+  category     DistractionCategory @default(OTHER)
+  thought      String
+  parkUntil    DateTime?
+  returnAction String?
+  resolved     Boolean             @default(false)
+  resolvedAt   DateTime?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  user  User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  block HarnessBlock? @relation(fields: [blockId], references: [id], onDelete: SetNull)
+
+  @@index([userId, resolved])
+}
+
+model AthleteSession {
+  id              String             @id @default(cuid())
+  userId          String
+  sessionType     AthleteSessionType
+  target          String?
+  durationMinutes Int?
+  completed       Boolean            @default(false)
+  notes           String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  user    User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  metrics AthleteMetric[]
+
+  @@index([userId, createdAt])
+}
+
+model AthleteMetric {
+  id          String   @id @default(cuid())
+  userId      String
+  sessionId   String
+  metricName  String
+  metricValue String
+  createdAt   DateTime @default(now())
+
+  user    User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session AthleteSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+}
+
+model DailyReview {
+  id                     String   @id @default(cuid())
+  userId                 String
+  date                   DateTime @db.Date
+  harnessBlocksCompleted Int      @default(0)
+  athleteWorkDone        Boolean  @default(false)
+  mainOutput             String?
+  biggestDistraction     String?
+  tomorrowFirstTarget    String?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+  @@index([userId])
+}
+
+model WeeklyReview {
+  id                  String   @id @default(cuid())
+  userId              String
+  weekStartDate       DateTime @db.Date
+  workBlocks          Int      @default(0)
+  athleteBlocks       Int      @default(0)
+  footballSessions    Int      @default(0)
+  strengthSessions    Int      @default(0)
+  biggestDistraction  String?
+  bestOutput          String?
+  neverMissTwice      Boolean  @default(false)
+  harnessScore        Int      @default(0)
+  nextWeekMainMission String?
+  whatWorked          String?
+  whatToReduce        String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, weekStartDate])
+  @@index([userId])
+}
+
+model UserSettings {
+  id                   String   @id @default(cuid())
+  userId               String   @unique
+  officeDays           Int[]    @default([1, 2, 3, 4, 5]) // 0=Sun .. 6=Sat
+  officeStartTime      String   @default("12:00")
+  officeEndTime        String   @default("20:00")
+  weekdayMinimumBlocks Int      @default(1)
+  weekendMinimumBlocks Int      @default(3)
+  footballTargetPerWeek Int     @default(2)
+  strengthTargetPerWeek Int     @default(2)
+  runningTargetPerWeek  Int     @default(1)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
